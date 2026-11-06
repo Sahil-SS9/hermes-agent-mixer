@@ -145,6 +145,8 @@ The console ships as a **unified package**: this repo's `desktop/plugin.js` and 
 
 Install (unified package): put this repo at `~/.hermes/plugins/hermes-agent-mixer/` (or symlink it), add `hermes-agent-mixer` to `plugins.enabled` in `config.yaml`, then run `hermes dashboard` and/or the Desktop app. Enable the desktop half in Capabilities → Plugins (it ships off by default, like every desktop half). `ctx.rest` returning 404 means the backend isn't mounted: check `plugins.enabled` and restart the gateway.
 
+After installing (and after any re-copy of the directory), run `scripts/verify_deploy.sh [HERMES_HOME]`. A copy that omits the repo-root `__init__.py` loads nowhere: the loader refuses the directory, logs one `WARNING` per process start, and `hermes plugins list` still reports the plugin as `enabled` from config — so the guardrails look installed and enforce nothing. A running gateway picks up a fixed install through its `reload-plugins` control verb, no restart needed.
+
 ### Steering console (CLI, optional)
 
 `agent-mixer ui` also serves the console as a local web page — useful over SSH. It binds `127.0.0.1` only, is token-guarded, and changes dials only. `--port N` (default 8377), `--no-open` to skip opening a browser.
