@@ -243,6 +243,19 @@ Mixer sees tool calls, not system calls. A terminal command, a script or a subpr
 
 To leave plan mode: `/mixer edits auto` (or `ask`), or `/mixer reset`. A `/yolo` or `approvals.mode: off` Hermes session bypasses Mixer's `ask` approvals (the approve directive runs through Hermes' gate, which yolo skips); plan blocks still apply because they are deny directives.
 
+## Disclosure
+
+- **Hooks.** `pre_tool_call` enforces the dials: it blocks, or asks Hermes for approval (which `/yolo` skips).
+  `pre_llm_call` adds a one-line rules note while a dial is off its default. `post_tool_call` only notes the
+  folder a terminal command ended in. `subagent_start` and `subagent_stop` share a parent's dials and budget.
+- **Stores** per-session dial state under `HERMES_HOME/plugin-data/hermes-agent-mixer/sessions/`.
+- **Writes** its saved defaults into `config.yaml` (`plugins.entries.hermes-agent-mixer.settings`) from
+  `/mixer save`, the Desktop panel or the dashboard bar.
+- **The separate `agent-mixer` CLI** keeps state in `~/.config/agent-mixer` and `~/.local/state/agent-mixer`.
+  It writes hook entries into Claude Code, Codex or Gemini settings only with `agent-mixer install <harness> --yes`,
+  and `agent-mixer ui` serves a token-guarded console on `127.0.0.1:8377`.
+- **Sends** nothing off the machine: no network calls, telemetry or self-update.
+
 ## Changelog
 
 ### 0.2.0
