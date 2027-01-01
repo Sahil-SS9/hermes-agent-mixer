@@ -85,7 +85,7 @@ Installs are idempotent, merge into existing files and keep your own hooks. Hook
 Use disposable HOME, HERMES_HOME and TMPDIR, never your live profile:
 
 ```bash
-uv run --locked pytest -q
+HERMES_SRC=/path/to/hermes-agent uv run --locked --group dashboard pytest -q   # v1.1.0 or newer
 bash scripts/sandbox_install_load_check.sh /path/to/evidence
 bash scripts/e2e_run.sh /path/to/evidence
 ```
@@ -192,23 +192,21 @@ Every tool call runs the stages in a fixed order - plan, scope, deps, lines, ask
 - The per-turn counter resets at the turn boundary. Parallel calls reserve budget atomically, and usage is reserved before execution or approval, so a denied or failed call can consume budget until the next turn.
 - Failure (CLI harnesses): unreadable hook input exits 2 with the reason on stderr (all three harnesses treat that as blocking). An internal error while any dial is off its default denies, naming the error and `agent-mixer doctor`. With every dial at its default Mixer stays silent.
 
-### Host modules imported (Hermes)
+### Hermes
 
-Everything Hermes-specific lives in `hermes_agent_mixer/hermes/host.py`. Each import is guarded, and each has a fallback that follows the same order:
+Needs Hermes 1.1.0 or newer. The plugin is declared with the Hermes Python plugin SDK and imports nothing else from Hermes (the dashboard file, which runs in the dashboard server, uses the host's config facade).
 
-| Module | Why | Fallback |
-|---|---|---|
-| `gateway.session_context.get_session_env` | The ContextVar-aware reader of `HERMES_SESSION_ID` and `HERMES_SESSION_KEY` (the ContextVar if bound, `os.environ` only when nothing is bound). | `os.environ` |
-| `tools.file_tools_paths._resolve_path_for_task`, `_authoritative_workspace_root` | How the file tools turn a path into a real one, and the workspace root they anchor to (session cwd, registered override, `TERMINAL_CWD`). | an absolute, non-sentinel `TERMINAL_CWD`, then the process cwd |
-| `tools.fuzzy_match.fuzzy_find_and_replace` | The matcher the patch tool applies, to count what a drifted patch really changes. | exact match, then line-trimmed |
+- The SDK has no path resolver. A relative file path resolves against the directory the task's last terminal command ended in (noted by a `post_tool_call` hook), else the session's folder.
+- Relative scope globs anchor at the session's folder (else `TERMINAL_CWD`, else the process cwd) and do not move when a terminal command changes directory.
+- A drifted patch is counted with exact, then line-trimmed, matching.
 
-No `hermes_cli` import. Tests may import host internals; a verbatim copy of the upstream modules is vendored in `tests/upstream_shim/` (see its `NOTICE`).
+A verbatim copy of some upstream modules is vendored in `tests/upstream_shim/` for the tests (see its `NOTICE`).
 
 ## Harnesses
 
 | Harness | Config | Events | Turn | `ask` |
 |---|---|---|---|---|
-| Hermes | plugin install | `pre_tool_call`, `pre_llm_call`, `subagent_start`, `subagent_stop` + `/mixer` | per `pre_llm_call` | native approval prompt |
+| Hermes | plugin install | `pre_tool_call`, `post_tool_call`, `pre_llm_call`, `subagent_start`, `subagent_stop` + `/mixer` | per `pre_llm_call` | native approval prompt |
 | Claude Code | `~/.claude/settings.json` (`.claude/settings.local.json` with `--project`) + `~/.claude/commands/mixer.md` | `PreToolUse`, `UserPromptSubmit`, `UserPromptExpansion` | `prompt_id` | native `ask` |
 | Codex | `~/.codex/hooks.json` | `PreToolUse` (`Bash`, `apply_patch`, `mcp__*`), `UserPromptSubmit` | `turn_id` | becomes deny |
 | Gemini CLI | `~/.gemini/settings.json` | `BeforeTool`, `BeforeAgent` | each `BeforeAgent` | becomes deny |
