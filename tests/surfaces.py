@@ -10,8 +10,9 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
-from hermes_agent_mixer.hermes import plugin as mixer
 from hermes_sdk.hooks import RequestApproval
+
+from hermes_agent_mixer.hermes import plugin as mixer
 
 
 def _session_env(name: str) -> str:

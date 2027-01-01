@@ -148,7 +148,7 @@ def test_a_write_after_cd_is_judged_where_it_will_land(proj, tmp_path, fresh_plu
     ctx = fresh_plugin({"scope": ["src/**"]})
     outside = tmp_path / "outside"
     outside.mkdir()
-    write = dict(tool_name="write_file", args={"path": "src/a.py", "content": "x"}, session_id="s", task_id="t1")
+    write = {"tool_name": "write_file", "args": {"path": "src/a.py", "content": "x"}, "session_id": "s", "task_id": "t1"}
     assert ctx.hooks["pre_tool_call"][0](**write) is None
     result = json.dumps({"output": "", "exit_code": 0, "cwd": str(outside)})
     ctx.hooks["post_tool_call"][0](tool_name="terminal", task_id="t1", result=result)
