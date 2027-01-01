@@ -27,7 +27,7 @@ def test_a_whitespace_drifted_patch_is_counted_not_blocked(proj):
     assert action(run(edit("src/app.py", *DRIFT), root=proj, lines=50)) == "allow"
 
 
-def test_a_drifted_patch_is_counted_with_the_host_fuzzy_matcher(proj, host_shim):
+def test_a_drifted_patch_is_counted_by_the_hermes_ports(proj):
     from hermes_agent_mixer.core import decisions
     from hermes_agent_mixer.hermes.ports import HermesPorts
     from tests.helpers import knobs

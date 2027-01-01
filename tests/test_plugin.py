@@ -13,6 +13,7 @@ import pytest
 from scripts import sandbox_home
 from tests import conftest as conftest_mod
 from hermes_agent_mixer.hermes import plugin as mixer_plugin
+from tests.surfaces import wire
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HERMES_BIN = shutil.which("hermes") or "/home/kensei/.local/bin/hermes"
@@ -27,7 +28,7 @@ def fresh_mixer():
 
 def _hooked_ctx(settings: dict | None = None) -> conftest_mod.FakeCtx:
     ctx = conftest_mod.FakeCtx(settings)
-    mixer_plugin.register(ctx)
+    wire(ctx)
     return ctx
 
 
@@ -38,14 +39,15 @@ def _hooked_ctx(settings: dict | None = None) -> conftest_mod.FakeCtx:
 
 class TestRegisterWiring:
     def test_register_wires_pre_tool_call_and_pre_llm_call_hooks(self, fake_ctx):
-        mixer_plugin.register(fake_ctx)
-        assert set(fake_ctx.hooks) == {"pre_tool_call", "pre_llm_call", "subagent_start", "subagent_stop"}
+        wire(fake_ctx)
+        assert set(fake_ctx.hooks) == {
+            "pre_tool_call", "post_tool_call", "pre_llm_call", "subagent_start", "subagent_stop"}
         assert len(fake_ctx.hooks["pre_tool_call"]) == 1
         assert len(fake_ctx.hooks["pre_llm_call"]) == 1
         assert callable(fake_ctx.hooks["pre_tool_call"][0])
 
     def test_register_wires_mixer_command(self, fake_ctx):
-        mixer_plugin.register(fake_ctx)
+        wire(fake_ctx)
         assert "mixer" in fake_ctx.commands
         entry = fake_ctx.commands["mixer"]
         assert callable(entry["handler"])
@@ -53,23 +55,23 @@ class TestRegisterWiring:
         assert entry["args_hint"]
 
     def test_on_unload_registered(self, fake_ctx):
-        mixer_plugin.register(fake_ctx)
+        wire(fake_ctx)
         assert fake_ctx.unload_callbacks
 
     def test_on_unload_resets_state(self, fake_ctx, monkeypatch):
-        mixer_plugin.register(fake_ctx)
+        wire(fake_ctx)
         mixer_plugin.get_mixer().set_session("s", "edits", "plan")
         for cb in fake_ctx.unload_callbacks:
             cb()
-        assert mixer_plugin._MIXER is None and mixer_plugin._CONFIG_GET is None
+        assert mixer_plugin._MIXER is None and mixer_plugin._SETTINGS is None
 
     def test_pre_tool_call_permissive_in_scaffold(self, fake_ctx, monkeypatch):
-        mixer_plugin.register(fake_ctx)
+        wire(fake_ctx)
         callback = fake_ctx.hooks["pre_tool_call"][0]
         assert callback(tool_name="write_file", args={"path": "x", "content": ""}, task_id="t") is None
 
     def test_mixer_command_placeholder(self, fake_ctx):
-        mixer_plugin.register(fake_ctx)
+        wire(fake_ctx)
         handler = fake_ctx.commands["mixer"]["handler"]
         assert handler("")
         assert handler("edits auto")
@@ -127,6 +129,7 @@ class TestHookWiring:
         assert no_session is None
 
     def test_reset_session_clears_overrides(self):
+        _hooked_ctx()
         mixer = mixer_plugin.get_mixer()
         mixer.set_session("sess-a", "edits", "plan")
         mixer.reset_session("sess-a")

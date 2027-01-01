@@ -22,12 +22,13 @@ def api_module(monkeypatch, tmp_path):
     import dashboard.plugin_api as api
 
     from tests.conftest import FakeCtx
-    from hermes_agent_mixer.hermes import storage, plugin
+    from hermes_agent_mixer.hermes import plugin
+    from tests.surfaces import wire
     ctx = FakeCtx()
-    monkeypatch.setattr(storage, "config_context", lambda: ctx)
+    monkeypatch.setattr(api, "config_context", lambda: ctx)
     api.test_context = ctx
     plugin.reset_mixer()
-    plugin.register(ctx)
+    wire(ctx)
     yield api
     plugin.reset_mixer()
     sys.modules.pop("dashboard.plugin_api", None)

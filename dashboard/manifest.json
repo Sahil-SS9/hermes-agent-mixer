@@ -3,7 +3,7 @@
   "label": "Agent Mixer",
   "description": "A mixing desk for how much your coding agent may change - edits, scope, lines and deps dials enforced in pre_tool_call, plus agent-mixer hooks for Claude Code, Codex and Gemini CLI",
   "icon": "sliders-horizontal",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "tab": {
     "path": "/agent-mixer",
     "position": "after:skills"

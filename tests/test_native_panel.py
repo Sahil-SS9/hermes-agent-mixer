@@ -20,17 +20,18 @@ def test_real_host_config_and_cross_process_panel_policy(tmp_path):
 from pathlib import Path
 import os, subprocess, sys
 from dashboard import plugin_api as api
-from hermes_agent_mixer.hermes import plugin, storage
-ctx=storage.config_context()
-assert ctx.__class__.__module__=='hermes_cli.plugins'
-plugin.register(ctx)
+from hermes_agent_mixer.hermes import plugin
+from tests.surfaces import wire
+ctx=api.config_context()
+assert type(ctx).__name__=='PluginContext'
+wire(ctx)
 # Native defaults writer; no fake config or substitute JSON file.
 assert api.post_command(api.CommandBody(command='lines 4', saved=True))['ok']
 assert ctx.get_config('lines')==4
 assert Path(os.environ['HERMES_HOME'], 'config.yaml').is_file()
 assert plugin.get_mixer().effective('NEW')['lines']==4
 assert api.post_command(api.CommandBody(command='edits plan', session='durable-S'))['ok']
-code="from hermes_agent_mixer.hermes import plugin; r=plugin._pre_tool_call(tool_name='write_file', args={'path':'blocked.txt','content':'x'}, session_id='durable-S'); assert r['action']=='block',r; print('fresh-process hook BLOCK')"
+code="from dashboard import plugin_api as api; from tests.surfaces import wire; ctx=wire(api.config_context()); r=ctx.hooks['pre_tool_call'][0](tool_name='write_file', args={'path':'blocked.txt','content':'x'}, session_id='durable-S'); assert r['action']=='block' and 'unavailable' not in r['message'],r; print('fresh-process hook BLOCK')"
 subprocess.run([sys.executable, '-c', code], check=True)
 assert api.post_command(api.CommandBody(command='save', session='durable-S'))['ok']
 assert ctx.get_config('edits')=='plan'

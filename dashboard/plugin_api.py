@@ -11,6 +11,7 @@ dependency, not a plugin runtime dependency). This file must expose ``router``.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,29 @@ from hermes_agent_mixer.harness.common import SettingsError
 router = APIRouter()
 
 
+def hermes_home() -> Path:
+    """The Hermes home this dashboard request is served for."""
+    try:
+        from hermes_constants import get_hermes_home
+
+        value = str(get_hermes_home())
+    except Exception:  # noqa: BLE001 - outside a Hermes server
+        value = os.environ.get("HERMES_HOME", "")
+    if not os.path.isabs(value):
+        raise RuntimeError("Hermes home is unavailable; refusing to use a separate panel store")
+    return Path(value)
+
+
+def config_context():
+    """Hermes' namespaced config facade for this plugin, with its managed-config guards.
+
+    Used only for config access: no plugin is loaded and no hook registered by the API process.
+    """
+    from hermes_cli.plugins import PluginContext, PluginManager, PluginManifest
+
+    return PluginContext(PluginManifest(name="hermes-agent-mixer"), PluginManager())
+
+
 def _target(session: str | None, saved: bool):
     """Panels and hooks share Hermes session records and host-owned defaults."""
     from hermes_agent_mixer.core.targets import SavedTarget, SessionTarget
@@ -42,8 +66,8 @@ def _target(session: str | None, saved: bool):
     if not saved and not (session or "").strip():
         raise HTTPException(status_code=400, detail="session is required unless saved=true")
     try:
-        store = storage.state_store()
-        ctx = storage.config_context()
+        store = storage.state_store(hermes_home() / "plugin-data" / "hermes-agent-mixer")
+        ctx = config_context()
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Hermes state/config is unavailable; no changes applied") from exc
 
