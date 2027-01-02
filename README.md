@@ -237,7 +237,9 @@ Mixer sees tool calls, not system calls. A terminal command, a script or a subpr
 
 - General: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `find` (without `-delete`, `-exec`, `-execdir`, `-ok`, `-fprint*`), `sed -n` (no `w`, `W`, `e`, no `-i`), `sort` (no `-o`), `uniq` (at most one file), `cut`, `diff`, `cmp`, `stat`, `du`, `df`, `file`, `jq`, `echo`, `printf`, `basename`, `dirname`, `realpath`, `cd`.
 - Git, read-only forms: `status`, `log`, `diff`, `show`, `grep`, `ls-files`, `ls-tree`, `blame`, `describe`, `shortlog`, `remote -v`, `config --get`, `tag -l`, `branch` (listing only).
-- Allowed redirects: `>/dev/null`, `2>/dev/null`, `2>&1`. `$` inside quotes is fine; `$(...)`, backticks, process substitution, heredocs, subshells and other redirects are not.
+- Allowed redirects: `>/dev/null`, `2>/dev/null`, `2>&1`. Plain `$NAME` and `${NAME}` are fine.
+- Refused, because the shell would turn them into words or commands Mixer never saw: `$(...)`, backticks, process substitution, heredocs, subshells, other redirects, brace expansion such as `{a,b}`, `${...}` with anything but a name, `$[...]`, `$_`, `$BASH_*`, `$"..."`, and `$'...'` containing a backslash.
+- Also refused: `git grep -O`, `printf -v` and `%n`, and any flag that writes, in full or shortened (`--outp=`).
 - Interpreters stay blocked, including `pytest --collect-only`, because they run project code.
 - Claude Code's `PowerShell` tool: `Get-*` cmdlets and `Select-String` only.
 
