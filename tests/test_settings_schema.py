@@ -19,7 +19,7 @@ def test_manifest_is_version_2_with_tags_and_the_new_hooks():
     assert MANIFEST["manifest_version"] == 2
     assert MANIFEST["tags"] and all(isinstance(t, str) for t in MANIFEST["tags"])
     assert {"pre_tool_call", "pre_llm_call", "subagent_start", "subagent_stop"} <= set(MANIFEST["provides_hooks"])
-    assert str(MANIFEST["version"]) == "0.2.0"
+    assert str(MANIFEST["version"]) == "0.3.0"
 
 
 def test_versions_agree_everywhere():

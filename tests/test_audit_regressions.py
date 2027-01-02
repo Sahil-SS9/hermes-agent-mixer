@@ -10,6 +10,7 @@ import pytest
 from tests import legacy
 from tests.legacy import decisions
 from hermes_agent_mixer.hermes import plugin
+from tests.surfaces import wire
 from tests.legacy import LinesState
 
 
@@ -59,7 +60,7 @@ def test_r2_bulk_patch_checks_every_target_in_hook(tmp_path, monkeypatch, fake_c
     plugin.reset_mixer()
     try:
         fake_ctx._settings.update(scope=["src/**"])
-        plugin.register(fake_ctx)
+        wire(fake_ctx)
         result = fake_ctx.hooks["pre_tool_call"][0](
             tool_name="patch", args={"mode": "patch", "patch": f"*** Begin Patch\n{body}\n*** End Patch\n"},
             session_id="s", task_id="t")

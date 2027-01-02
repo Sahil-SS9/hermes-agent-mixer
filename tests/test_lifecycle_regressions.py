@@ -8,6 +8,7 @@ import pytest
 
 from tests.legacy import decisions
 from hermes_agent_mixer.hermes import plugin
+from tests.surfaces import wire
 from tests.legacy import LinesState
 
 
@@ -18,7 +19,7 @@ def test_r4_board_resets_only_current_session_at_turn_boundary(tmp_path, monkeyp
     plugin.reset_mixer()
     try:
         fake_ctx._settings.update(lines=2, deps="allow")
-        plugin.register(fake_ctx)
+        wire(fake_ctx)
         begin = fake_ctx.hooks["pre_llm_call"][0]
         hook = fake_ctx.hooks["pre_tool_call"][0]
         begin(session_id="parent", task_id="old-turn")
@@ -69,7 +70,7 @@ def test_unload_reload_rebinds_defaults_but_preserves_session_policy(tmp_path, m
     plugin.reset_mixer()
     try:
         fake_ctx._settings.update(edits="plan", lines=2)
-        plugin.register(fake_ctx)
+        wire(fake_ctx)
         old = plugin.get_mixer()
         assert old.effective("s")["edits"] == "plan"
         old.set_session("s", "edits", "ask")
@@ -77,7 +78,7 @@ def test_unload_reload_rebinds_defaults_but_preserves_session_policy(tmp_path, m
         for callback in fake_ctx.unload_callbacks:
             callback()
         new_ctx = type(fake_ctx)({"edits": "auto", "lines": 1})
-        plugin.register(new_ctx)
+        wire(new_ctx)
         fresh = plugin.get_mixer().effective("s")
         assert fresh["edits"] == "ask" and fresh["lines"] == 1 and fresh.left == 1
         plugin.get_mixer().reset_session("s")

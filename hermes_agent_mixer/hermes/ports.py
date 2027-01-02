@@ -1,32 +1,31 @@
-"""Hermes' answers to the engine's path and text questions (D3, D4), with host-free fallbacks."""
+"""Hermes' answers to the engine's path questions (D3, D4).
+
+The Python plugin SDK has no path resolver, so a relative path resolves against the directory the
+task's last terminal command ended in (the file tools follow it), else the session's workspace.
+"""
 from __future__ import annotations
 
 import os
 
-from ..core import fuzzy
 from ..core.ports import Ports, env_workspace
-from ..hermes import host
 
 
 class HermesPorts(Ports):
+    def __init__(self, *, windows: bool | None = None, workspace: str | None = None, live_cwd: str | None = None):
+        super().__init__(windows=windows)
+        self._root = workspace
+        self._live = live_cwd
+
     def _posix(self, text: str) -> str:
         return text.replace("\\", "/") if self.windows else text
 
     def base_dir(self, task_id: str | None = None) -> str:
-        root = host.workspace_root(task_id) or env_workspace() or os.getcwd()
-        return self._normalise(root)
+        """Where relative file paths resolve from."""
+        return self._normalise(self._live or self._root or env_workspace() or os.getcwd())
 
     def workspace_root(self, task_id: str | None = None) -> str:
-        return self.base_dir(task_id)
+        """Where relative scope globs anchor: the workspace, wherever a terminal has wandered."""
+        return self._normalise(self._root or env_workspace() or os.getcwd())
 
     def resolve(self, path: str, task_id: str | None = None, base: str | None = None) -> str:
-        if base is None:
-            resolved = host.resolve_path(path, task_id)
-            if resolved is not None:
-                return self._posix(resolved)
-        return super().resolve(path, task_id, base)
-
-    def fuzzy_replace(self, content: str, old: str, new: str, replace_all: bool = False) -> str | None:
-        if host.has_fuzzy():
-            return host.fuzzy_replace(content, old, new, replace_all)
-        return fuzzy.replace(content, old, new, replace_all)
+        return self._posix(super().resolve(path, task_id, base))

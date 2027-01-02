@@ -2,10 +2,30 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 import pytest
+
+if os.environ.get("HERMES_SRC"):  # a hermes-agent checkout (v1.1.0+) for hermes_sdk
+    sys.path.insert(0, os.environ["HERMES_SRC"])
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class _PlainRepoRoot:
+    """The repo root holds the Hermes entry point ``__init__.py``; it is not a test package."""
+
+    def pytest_collect_directory(self, path, parent):
+        if path == ROOT:
+            return pytest.Dir.from_parent(parent, path=path)
+        return None
+
+
+def pytest_configure(config):
+    # Registered as a plugin: pytest asks the parent folder's hooks, not this file's, how to collect a folder.
+    config.pluginmanager.register(_PlainRepoRoot(), "plain-repo-root")
 
 SHIM = Path(__file__).resolve().parent / "upstream_shim"
 SHIM_PACKAGES = ("gateway", "tools", "agent")
@@ -69,38 +89,30 @@ def _purge_shim_modules() -> None:
 @pytest.fixture
 def host_shim(monkeypatch):
     """Verbatim upstream Hermes host modules (tests/upstream_shim) on sys.path for one test."""
-    from hermes_agent_mixer.hermes import host
-
     _purge_shim_modules()
     monkeypatch.syspath_prepend(str(SHIM))
-    host.reset_cache()
     yield SHIM
     _purge_shim_modules()
-    host.reset_cache()
 
 
-@pytest.fixture
-def no_host(monkeypatch):
-    """No Hermes host modules at all: every guarded import in hermes/host.py falls back."""
-    from hermes_agent_mixer.hermes import host
-
-    _purge_shim_modules()
-    host.reset_cache()
-    monkeypatch.setattr(host, "_import", lambda _name: None)
+@pytest.fixture(autouse=True)
+def no_call_left_behind():
+    """Calls wired for one test never serve the next."""
     yield
-    host.reset_cache()
+    module = sys.modules.get("hermes_agent_mixer.hermes.plugin")
+    if module is not None:
+        module._CALL.set(None)
 
 
 @pytest.fixture
 def fresh_plugin():
-    """Registers the Hermes adapter on a new FakeCtx and returns ``new(settings) -> ctx``."""
+    """Wires the Hermes adapter on a new FakeCtx and returns ``new(settings) -> ctx``."""
     from hermes_agent_mixer.hermes import plugin
+    from tests.surfaces import wire
 
     def new(settings: dict | None = None) -> FakeCtx:
         plugin.reset_mixer()
-        ctx = FakeCtx(settings)
-        plugin.register(ctx)
-        return ctx
+        return wire(FakeCtx(settings))
 
     yield new
     plugin.reset_mixer()

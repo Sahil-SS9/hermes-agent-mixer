@@ -1,16 +1,9 @@
-"""Repo-root plugin entry file.
+"""Repo-root plugin entry file: the SDK declarations from the plugin's own copy of the package,
+imported relatively so an installed copy cannot stand in for it."""
 
-The Hermes directory-plugin loader imports this file as ``hermes_plugins.<slug>``
-with the repo root as ``__path__``; siblings must therefore be imported
-relatively. The absolute fallback covers the pip entry-point install and dev
-checkouts where the package is importable by name.
-"""
+from hermes_sdk import Plugin
 
+from .hermes_agent_mixer.hermes.plugin import declare
 
-def register(ctx):
-    """Delegate to the mixer package's register()."""
-    try:
-        from .hermes_agent_mixer.hermes.plugin import register as _register
-    except ImportError:
-        from hermes_agent_mixer.hermes.plugin import register as _register
-    _register(ctx)
+plugin = Plugin()
+declare(plugin)

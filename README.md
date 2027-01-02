@@ -85,7 +85,7 @@ Installs are idempotent, merge into existing files and keep your own hooks. Hook
 Use disposable HOME, HERMES_HOME and TMPDIR, never your live profile:
 
 ```bash
-uv run --locked pytest -q
+HERMES_SRC=/path/to/hermes-agent uv run --locked --group dashboard pytest -q   # v1.1.0 or newer
 bash scripts/sandbox_install_load_check.sh /path/to/evidence
 bash scripts/e2e_run.sh /path/to/evidence
 ```
@@ -192,23 +192,21 @@ Every tool call runs the stages in a fixed order - plan, scope, deps, lines, ask
 - The per-turn counter resets at the turn boundary. Parallel calls reserve budget atomically, and usage is reserved before execution or approval, so a denied or failed call can consume budget until the next turn.
 - Failure (CLI harnesses): unreadable hook input exits 2 with the reason on stderr (all three harnesses treat that as blocking). An internal error while any dial is off its default denies, naming the error and `agent-mixer doctor`. With every dial at its default Mixer stays silent.
 
-### Host modules imported (Hermes)
+### Hermes
 
-Everything Hermes-specific lives in `hermes_agent_mixer/hermes/host.py`. Each import is guarded, and each has a fallback that follows the same order:
+Needs Hermes 1.1.0 or newer. The plugin is declared with the Hermes Python plugin SDK and imports nothing else from Hermes (the dashboard file, which runs in the dashboard server, uses the host's config facade).
 
-| Module | Why | Fallback |
-|---|---|---|
-| `gateway.session_context.get_session_env` | The ContextVar-aware reader of `HERMES_SESSION_ID` and `HERMES_SESSION_KEY` (the ContextVar if bound, `os.environ` only when nothing is bound). | `os.environ` |
-| `tools.file_tools_paths._resolve_path_for_task`, `_authoritative_workspace_root` | How the file tools turn a path into a real one, and the workspace root they anchor to (session cwd, registered override, `TERMINAL_CWD`). | an absolute, non-sentinel `TERMINAL_CWD`, then the process cwd |
-| `tools.fuzzy_match.fuzzy_find_and_replace` | The matcher the patch tool applies, to count what a drifted patch really changes. | exact match, then line-trimmed |
+- The SDK has no path resolver. A relative file path resolves against the directory the task's last terminal command ended in (noted by a `post_tool_call` hook), else the session's folder.
+- Relative scope globs anchor at the session's folder (else `TERMINAL_CWD`, else the process cwd) and do not move when a terminal command changes directory.
+- A drifted patch is counted with exact, then line-trimmed, matching.
 
-No `hermes_cli` import. Tests may import host internals; a verbatim copy of the upstream modules is vendored in `tests/upstream_shim/` (see its `NOTICE`).
+A verbatim copy of some upstream modules is vendored in `tests/upstream_shim/` for the tests (see its `NOTICE`).
 
 ## Harnesses
 
 | Harness | Config | Events | Turn | `ask` |
 |---|---|---|---|---|
-| Hermes | plugin install | `pre_tool_call`, `pre_llm_call`, `subagent_start`, `subagent_stop` + `/mixer` | per `pre_llm_call` | native approval prompt |
+| Hermes | plugin install | `pre_tool_call`, `post_tool_call`, `pre_llm_call`, `subagent_start`, `subagent_stop` + `/mixer` | per `pre_llm_call` | native approval prompt |
 | Claude Code | `~/.claude/settings.json` (`.claude/settings.local.json` with `--project`) + `~/.claude/commands/mixer.md` | `PreToolUse`, `UserPromptSubmit`, `UserPromptExpansion` | `prompt_id` | native `ask` |
 | Codex | `~/.codex/hooks.json` | `PreToolUse` (`Bash`, `apply_patch`, `mcp__*`), `UserPromptSubmit` | `turn_id` | becomes deny |
 | Gemini CLI | `~/.gemini/settings.json` | `BeforeTool`, `BeforeAgent` | each `BeforeAgent` | becomes deny |
@@ -239,11 +237,26 @@ Mixer sees tool calls, not system calls. A terminal command, a script or a subpr
 
 - General: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `find` (without `-delete`, `-exec`, `-execdir`, `-ok`, `-fprint*`), `sed -n` (no `w`, `W`, `e`, no `-i`), `sort` (no `-o`), `uniq` (at most one file), `cut`, `diff`, `cmp`, `stat`, `du`, `df`, `file`, `jq`, `echo`, `printf`, `basename`, `dirname`, `realpath`, `cd`.
 - Git, read-only forms: `status`, `log`, `diff`, `show`, `grep`, `ls-files`, `ls-tree`, `blame`, `describe`, `shortlog`, `remote -v`, `config --get`, `tag -l`, `branch` (listing only).
-- Allowed redirects: `>/dev/null`, `2>/dev/null`, `2>&1`. `$` inside quotes is fine; `$(...)`, backticks, process substitution, heredocs, subshells and other redirects are not.
+- Allowed redirects: `>/dev/null`, `2>/dev/null`, `2>&1`. Plain `$NAME` and `${NAME}` are fine.
+- Refused, because the shell would turn them into words or commands Mixer never saw: `$(...)`, backticks, process substitution, heredocs, subshells, other redirects, brace expansion such as `{a,b}`, `${...}` with anything but a name, `$[...]`, `$_`, `$BASH_*`, `$"..."`, and `$'...'` containing a backslash.
+- Also refused: `git grep -O`, `printf -v` and `%n`, and any flag that writes, in full or shortened (`--outp=`).
 - Interpreters stay blocked, including `pytest --collect-only`, because they run project code.
 - Claude Code's `PowerShell` tool: `Get-*` cmdlets and `Select-String` only.
 
 To leave plan mode: `/mixer edits auto` (or `ask`), or `/mixer reset`. A `/yolo` or `approvals.mode: off` Hermes session bypasses Mixer's `ask` approvals (the approve directive runs through Hermes' gate, which yolo skips); plan blocks still apply because they are deny directives.
+
+## Disclosure
+
+- **Hooks.** `pre_tool_call` enforces the dials: it blocks, or asks Hermes for approval (which `/yolo` skips).
+  `pre_llm_call` adds a one-line rules note while a dial is off its default. `post_tool_call` only notes the
+  folder a terminal command ended in. `subagent_start` and `subagent_stop` share a parent's dials and budget.
+- **Stores** per-session dial state under `HERMES_HOME/plugin-data/hermes-agent-mixer/sessions/`.
+- **Writes** its saved defaults into `config.yaml` (`plugins.entries.hermes-agent-mixer.settings`) from
+  `/mixer save`, the Desktop panel or the dashboard bar.
+- **The separate `agent-mixer` CLI** keeps state in `~/.config/agent-mixer` and `~/.local/state/agent-mixer`.
+  It writes hook entries into Claude Code, Codex or Gemini settings only with `agent-mixer install <harness> --yes`,
+  and `agent-mixer ui` serves a token-guarded console on `127.0.0.1:8377`.
+- **Sends** nothing off the machine: no network calls, telemetry or self-update.
 
 ## Changelog
 

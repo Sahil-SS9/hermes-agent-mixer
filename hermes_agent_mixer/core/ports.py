@@ -59,6 +59,13 @@ class Ports:
             text = os.path.join(base or self.base_dir(task_id), text)
         return self._normalise(text)
 
+    def resolve_entry(self, path: str, task_id: str | None = None, base: str | None = None) -> str:
+        """The directory entry a path names: parent folders followed, a final link not."""
+        parent, name = os.path.split(path.rstrip("/"))
+        if self.windows or name in ("", ".", "..", "~"):  # ntpath follows no links here
+            return self.resolve(path, task_id, base)
+        return self.resolve(parent or ".", task_id, base).rstrip("/") + "/" + name
+
     # -- files and text --------------------------------------------------------------------
     def read_text(self, path: str) -> str | None:
         try:

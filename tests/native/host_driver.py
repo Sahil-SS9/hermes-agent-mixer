@@ -2,7 +2,8 @@
 
 Loads Agent Mixer through the real Hermes plugin loader (``PluginManager.discover_and_load``) and drives
 the real hook dispatch (``manager.invoke_hook``) and the real registered ``/mixer`` handler on each
-surface. The session binding mirrors upstream/main (Hermes calls these the same way):
+surface. The session binding mirrors upstream/main, and ``/mixer`` is called as every surface calls it
+(``invoke_plugin_command`` with the session id and chat key):
 
 * cli      gateway/session_context.py:81 ``set_current_session_id`` publishes ``HERMES_SESSION_ID`` to
            ``os.environ``; the classic CLI binds no ContextVars.
@@ -19,7 +20,8 @@ Each surface prints ``NATIVE HOST PASS <surface> <short sha>``. No model calls, 
 import os
 import unittest
 
-from gateway.session_context import clear_session_vars, reset_session_vars, set_session_vars
+from gateway.session_context import clear_session_vars, get_session_env, reset_session_vars, set_session_vars
+from hermes_cli.plugin_command_dispatch import invoke_plugin_command
 from hermes_cli.plugins import PluginManager
 
 SHA = os.environ.get("MIXER_REPO_SHA", "unknown")
@@ -34,12 +36,18 @@ class NativeHost(unittest.TestCase):
         loaded = cls.manager._plugins["hermes-agent-mixer"]
         if loaded.error:
             raise AssertionError(f"plugin failed to load: {loaded.error}")
-        cls.command = staticmethod(cls.manager._plugin_commands["mixer"]["handler"])
+        cls.handler = staticmethod(cls.manager._plugin_commands["mixer"]["handler"])
 
     def setUp(self):
         reset_session_vars()  # back to "never bound" (gateway/session_context.py), as in a fresh CLI process
 
     # -- helpers ---------------------------------------------------------------------
+    def command(self, raw):
+        """cli.py, gateway/run_inbound_hooks.py and tui_gateway all pass the session id and chat key."""
+        session = get_session_env("HERMES_SESSION_ID")
+        return invoke_plugin_command(self.handler, raw, source=None, session_id=session,
+                                     session_key=get_session_env("HERMES_SESSION_KEY") or session, platform="cli")
+
     def tool(self, name, args, session, task="task-1", turn="t1"):
         return self.manager.invoke_hook("pre_tool_call", tool_name=name, args=args, task_id=task,
                                         session_id=session, tool_call_id="call-1", turn_id=turn)

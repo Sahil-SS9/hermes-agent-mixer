@@ -9,16 +9,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dashboard import plugin_api as api
-from hermes_agent_mixer.hermes import plugin, storage, host
+from hermes_agent_mixer.hermes import plugin, storage
 from tests.conftest import FakeCtx
+from tests.surfaces import serving, wire
 
 
 @pytest.fixture
 def panel(monkeypatch):
     ctx = FakeCtx()
-    monkeypatch.setattr(storage, 'config_context', lambda: ctx)
+    monkeypatch.setattr(api, 'config_context', lambda: ctx)
     plugin.reset_mixer()
-    plugin.register(ctx)
+    wire(ctx)
     app = FastAPI()
     app.include_router(api.router)
     yield TestClient(app), ctx
@@ -38,7 +39,7 @@ def test_panel_plan_blocks_hook_and_other_session_stays_unaffected(panel, tmp_pa
     assert client.get('/state', params={'session':'durable-A'}).json()['dials']['edits']['value'] == 'plan'
     plugin.reset_mixer()
     ctx.commands.clear()  # host unload removes registrations before reload
-    plugin.register(ctx)
+    wire(ctx)
     assert write_hook('durable-A')['action'] == 'block'  # reload does not lose panel policy
     assert client.post('/command', json={'command':'reset','session':'durable-A'}).json()['ok']
     assert write_hook('durable-A') is None
@@ -67,11 +68,17 @@ def test_session_save_uses_same_host_defaults(panel):
     assert write_hook('T')['action'] == 'block'
 
 
+def _unavailable(*_args):
+    raise RuntimeError('unavailable')
+
+
 def test_missing_session_and_host_refuse(panel, monkeypatch):
     client, _ = panel
     assert client.post('/command', json={'command':'edits plan'}).status_code == 400
-    monkeypatch.setattr(host, 'hermes_home', lambda: None)
+    monkeypatch.setattr(api, 'hermes_home', _unavailable)
     assert client.post('/command', json={'command':'edits plan','session':'S'}).status_code == 503
+    plugin.reset_mixer()
+    monkeypatch.setattr(storage, 'state_store', _unavailable)
     assert write_hook('S')['action'] == 'block'
 
 
@@ -87,7 +94,10 @@ def test_legacy_cli_override_cannot_redirect_panels(panel, monkeypatch, tmp_path
 def test_other_process_reads_panel_policy(panel):
     client, _ = panel
     client.post('/command', json={'command':'edits plan','session':'S'})
-    code = "from hermes_agent_mixer.hermes import plugin; assert plugin.get_mixer().effective('S')['edits']=='plan'"
+    code = ("import os; from pathlib import Path; from hermes_agent_mixer.core.mixer import Mixer; "
+            "from hermes_agent_mixer.hermes import storage; "
+            "data = Path(os.environ['HERMES_HOME'], 'plugin-data', 'hermes-agent-mixer'); "
+            "assert Mixer(storage.state_store(data), lambda: {}).effective('S')['edits'] == 'plan'")
     subprocess.run([sys.executable, '-c', code], check=True, cwd=Path(__file__).resolve().parents[1])
 
 
@@ -98,17 +108,19 @@ def test_unknown_command_changes_nothing(panel):
 
 
 def test_context_home_changes_do_not_reuse_another_profiles_store(panel, monkeypatch, tmp_path):
-    client, _ = panel
+    client, ctx = panel
     client.post('/command', json={'command':'edits plan','session':'S'})
-    monkeypatch.setattr(host, 'hermes_home', lambda: str(tmp_path/'profile-B'))
-    assert write_hook('S') is None
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path/'profile-B'))
+    with serving(ctx):
+        assert write_hook('S') is None
 
 
 @pytest.mark.parametrize("content", ["{broken", '{"record": null}', '{"record": {"overrides": []}}'])
 def test_corrupt_shared_state_blocks_instead_of_forgetting_policy(panel, content):
     client, _ = panel
     client.post('/command', json={'command':'edits plan','session':'S'})
-    path = Path(storage.state_store().path_of('S'))
+    data = Path(os.environ['HERMES_HOME'], 'plugin-data', 'hermes-agent-mixer')
+    path = Path(storage.state_store(data).path_of('S'))
     path.write_text(content)
     assert write_hook('S')['action'] == 'block'
     assert path.read_text() == content  # failed read must not overwrite the policy

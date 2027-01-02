@@ -19,6 +19,26 @@ class Segment:
     unsafe: str | None = None
 
 
+# A "$" form that only reads a value. "$_" and the BASH_* variables are excluded: bash fills them from the
+# command line itself, which then splits into words never seen here (`echo --output=x; git diff $_`).
+_PLAIN_EXPANSION = re.compile(r"(?!_(?![A-Za-z0-9_])|BASH)(?:[A-Za-z_][A-Za-z0-9_]*|[0-9?#$!@*-])")
+_BRACED_EXPANSION = re.compile(r"\{(" + _PLAIN_EXPANSION.pattern + r")\}")
+
+
+def _unsafe_dollar(text: str, i: int) -> str | None:
+    """Why the "$" at ``text[i]`` can run or rewrite something, or None when it only reads a variable."""
+    follows = text[i + 1:i + 2]
+    if follows == "(":
+        return "command substitution"
+    if follows == "[":
+        return "arithmetic expansion"
+    if follows == "{":
+        return None if _BRACED_EXPANSION.match(text, i + 1) else "parameter expansion"
+    if text.startswith("BASH", i + 1) or (follows == "_" and not re.match(r"_[A-Za-z0-9_]", text[i + 1:i + 3])):
+        return "command-line expansion"
+    return None
+
+
 def scan(command: str) -> list[Segment]:
     """Split a POSIX shell line into segments of words and redirects, honouring quotes."""
     segments: list[Segment] = []
@@ -27,6 +47,7 @@ def scan(command: str) -> list[Segment]:
     state: dict = {"unsafe": None, "pending": None}
     buf: list[str] = []
     have = False
+    braces, listed = 0, False  # unquoted "{" depth in this word, and whether it holds "," or ".."
     text = command or ""
     n = len(text)
     i = 0
@@ -36,7 +57,8 @@ def scan(command: str) -> list[Segment]:
             state["unsafe"] = reason
 
     def flush() -> None:
-        nonlocal buf, have
+        nonlocal buf, have, braces, listed
+        braces, listed = 0, False
         if have:
             word = "".join(buf)
             if state["pending"] is not None:
@@ -60,6 +82,27 @@ def scan(command: str) -> list[Segment]:
 
     while i < n:
         c = text[i]
+        if c == "#" and not have:  # a comment: quotes inside it open nothing
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if c == "$" and text[i + 1:i + 2] == "'":  # $'...': backslashes are decoded by the shell
+            j = i + 2
+            while j < n and text[j] != "'":
+                j += 2 if text[j] == "\\" else 1
+            body = text[i + 2:j]
+            if j >= n:
+                mark("unterminated quote")
+            elif "\\" in body:
+                mark("ANSI-C quoting")
+            buf.append(body)
+            have = True
+            i = j + 1
+            continue
+        if c == "$" and text[i + 1:i + 2] == '"':  # $"..." is translated text, not a literal "$"
+            mark("translated quoting")
+            i += 1
+            continue
         if c == "\\":
             if i + 1 < n:
                 if text[i + 1] != "\n":
@@ -92,8 +135,10 @@ def scan(command: str) -> list[Segment]:
                         buf.append(text[i + 1])
                     i += 2
                     continue
-                if ch == "`" or (ch == "$" and text[i + 1:i + 2] == "("):
+                if ch == "`":
                     mark("command substitution")
+                elif ch == "$" and (reason := _unsafe_dollar(text, i)):
+                    mark(reason)
                 buf.append(ch)
                 i += 1
             if i >= n:
@@ -102,11 +147,13 @@ def scan(command: str) -> list[Segment]:
                 i += 1
             continue
         if c == "$":
-            if text[i + 1:i + 2] == "(":
-                mark("command substitution")
-            buf.append(c)
+            if reason := _unsafe_dollar(text, i):
+                mark(reason)
+            braced = _BRACED_EXPANSION.match(text, i + 1)
+            taken = braced.group(0) if braced else ""  # its braces are not brace expansion
+            buf.append(c + taken)
             have = True
-            i += 1
+            i += 1 + len(taken)
             continue
         if c == "`":
             mark("command substitution")
@@ -162,6 +209,14 @@ def scan(command: str) -> list[Segment]:
             state["pending"] = (fd or ("0" if c == "<" else "1"), op)
             i += len(op)
             continue
+        if c == "{":
+            braces += 1
+        elif braces and (c == "," or text.startswith("..", i)):
+            listed = True
+        elif c == "}" and braces:
+            if listed:
+                mark("brace expansion")  # {a,b} becomes words this reader never saw
+            braces -= 1
         buf.append(c)
         have = True
         i += 1
@@ -191,7 +246,7 @@ _PLAIN_READ = {
 _FIND_WRITE_FLAGS = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}
 _GIT_READ_SUBS = {"status", "diff", "log", "show", "ls-files", "ls-tree", "blame", "describe", "shortlog",
                   "rev-parse", "grep"}
-_GIT_BAD_FLAGS = {"--output", "--ext-diff", "--textconv", "-O", "--open-files-in-pager"}
+_GIT_BAD_LONG = ("--output", "--ext-diff", "--textconv", "--open-files-in-pager")
 _BRANCH_READ_FLAGS = {"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "--show-current",
                       "--color", "--no-color", "--column", "--no-column", "--ignore-case", "-l"}
 _BRANCH_VALUE_FLAGS = {"--sort", "--format", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
@@ -244,6 +299,23 @@ def _read_only_tag(args: list[str]) -> bool:
     return True
 
 
+def _abbreviates(token: str, options: tuple[str, ...]) -> bool:
+    """Whether a long option names one of ``options``, in full or shortened as git and GNU tools allow."""
+    name = _flag_of(token)
+    return name.startswith("--") and name != "--" and any(option.startswith(name) for option in options)
+
+
+def _clusters(token: str, letters: str) -> bool:
+    """Whether a bundle of short flags (``-abc``) holds one of ``letters``."""
+    return token.startswith("-") and not token.startswith("--") and any(c in token[1:] for c in letters)
+
+
+def _runs_or_writes(token: str, sub: str) -> bool:
+    if token != "--text" and _abbreviates(token, _GIT_BAD_LONG):  # --text is a flag of its own
+        return True
+    return _clusters(token, "O") if sub == "grep" else token == "-O"  # grep -O<cmd> runs <cmd>
+
+
 def _read_only_git(args: list[str]) -> bool:
     i = 0
     while i < len(args) and args[i].startswith("-"):
@@ -256,7 +328,7 @@ def _read_only_git(args: list[str]) -> bool:
     if i >= len(args):
         return True
     sub, rest = args[i], args[i + 1:]
-    if any(_flag_of(token) in _GIT_BAD_FLAGS for token in rest):
+    if any(_runs_or_writes(token, sub) for token in rest):
         return False
     if sub in _GIT_READ_SUBS:
         return True
@@ -324,7 +396,7 @@ def _read_only_sort(args: list[str]) -> bool:
         if token == "--":
             break
         if token.startswith("--"):
-            if _flag_of(token) in ("--output", "--compress-program", "--files0-from"):
+            if _abbreviates(token, ("--output", "--compress-program", "--files0-from")):
                 return False
         elif token.startswith("-") and len(token) > 1 and "o" in token[1:] and not token[1:].startswith(("k", "t")):
             return False
@@ -363,14 +435,17 @@ def is_read_only_segment(words: list[str]) -> bool:
         return _read_only_uniq(args)
     if program == "git":
         return _read_only_git(args)
-    if program == "tree":
-        return not any(token.startswith("-o") for token in args)
+    if program == "tree":  # -o writes the listing; -R with -H writes 00Tree.html files
+        return not any(_clusters(token, "oR") for token in args)
     if program == "rg":
         return not any(_flag_of(token) in ("--pre", "--hostname-bin") for token in args)
     if program == "file":
-        return not any(token in ("-C", "--compile") for token in args)
+        return not any(_clusters(token, "C") or _abbreviates(token, ("--compile",)) for token in args)
     if program == "env":
         return all(token in ("-0", "--null", "--help", "--version") for token in args)
+    if program == "printf":  # -v and %n assign a variable, and an array subscript there runs code
+        return not (args[:1] and args[0].startswith("-v")) and not any(
+            re.search(r"%[-+ #0-9.*']*n", token) for token in args)
     return program in _PLAIN_READ
 
 

@@ -79,7 +79,7 @@ wheels = [
 
 [[package]]
 name = "hermes-agent-mixer"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 
 [package.dev-dependencies]
@@ -88,6 +88,7 @@ dashboard = [
     { name = "httpx" },
 ]
 dev = [
+    { name = "pydantic" },
     { name = "pytest" },
     { name = "pyyaml" },
 ]
@@ -100,6 +101,7 @@ dashboard = [
     { name = "httpx", specifier = ">=0.27" },
 ]
 dev = [
+    { name = "pydantic", specifier = ">=2,<3" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]

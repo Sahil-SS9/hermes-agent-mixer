@@ -1,13 +1,15 @@
 name: hermes-agent-mixer
-version: 0.2.0
+version: 0.3.0
+requires_hermes: ">=1.1.0"
 manifest_version: 2
 description: A mixing desk for how much a coding agent may change - edits, scope, lines and deps dials enforced in pre_tool_call, plus agent-mixer hooks for Claude Code, Codex and Gemini CLI
 author: Sahil Saghir
 license: MIT
 tags: [safety, guardrails, approvals, policy]
 provides_hooks:
-  - pre_tool_call
+  - post_tool_call
   - pre_llm_call
+  - pre_tool_call
   - subagent_start
   - subagent_stop
 provides_tools: []
