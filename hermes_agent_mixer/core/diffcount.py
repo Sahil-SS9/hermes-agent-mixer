@@ -89,6 +89,11 @@ def patch_targets(call: Call, ports: Any, task_id: str | None) -> list[str] | No
         found.append(ports.resolve(op.path, task_id))
         if op.destination is not None:
             found.append(ports.resolve(op.destination, task_id))
+        if op.kind in ("Delete", "Move") or op.destination is not None:
+            # Removing or moving acts on the entry itself, so a link is judged where it sits as well.
+            entry = ports.resolve_entry(op.path, task_id)
+            if entry not in found:
+                found.append(entry)
     return found
 
 

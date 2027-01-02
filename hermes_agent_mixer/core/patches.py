@@ -25,7 +25,9 @@ class Operation:
 
 
 def parse(text: str) -> list[Operation]:
-    lines = text.splitlines()
+    # The hosts end a line at "\n" only (dropping a "\r" before it). str.splitlines() also splits on
+    # form feed, U+2028 and friends, which let "*** End Patch" hide the files after it from Mixer.
+    lines = [line.removesuffix("\r") for line in text.split("\n")]
     start, end = 0, len(lines)
     for i, line in enumerate(lines):
         if _BEGIN.match(line):

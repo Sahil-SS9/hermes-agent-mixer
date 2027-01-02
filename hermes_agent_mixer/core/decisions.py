@@ -41,8 +41,8 @@ _LINES = (
     " Stop and summarise the turn, or raise the budget with /mixer lines N."
 )
 _SCOPE_UNREADABLE = (
-    "blocked by mixer:scope: cannot identify the files this patch touches. " + NO_BYPASS +
-    " Use a valid patch or separate path-based edits."
+    "blocked by mixer:scope: cannot identify the files this call writes to. " + NO_BYPASS +
+    " Name the path, or send a valid patch."
 )
 _SCOPE_SHELL = (
     "blocked by mixer:scope: this command writes '{target}' (best-effort read of the command), which is not "
@@ -68,7 +68,7 @@ def file_targets(call: Call, ports: Any, task_id: str | None) -> list[str] | Non
     if call.kind == "patch":
         return diffcount.patch_targets(call, ports, task_id)
     if not call.path:
-        return []
+        return None  # a file call that names no file cannot be shown to be in scope
     return [ports.resolve(call.path, task_id)]
 
 

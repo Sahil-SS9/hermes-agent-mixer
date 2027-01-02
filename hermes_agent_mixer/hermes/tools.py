@@ -16,8 +16,13 @@ def to_call(tool_name: str, args: dict[str, Any] | None, extra_globs: list[str] 
         return Call("write", tool_name, path=str(args.get("path") or ""),
                     content=args["content"] if isinstance(args.get("content"), str) else None)
     if tool_name == "patch":
-        if args.get("mode") == "patch":
-            return Call("patch", tool_name, patch_text=str(args.get("patch") or ""))
+        # Hermes reads the shape from the arguments, not from `mode`: a non-empty `patch` body with no
+        # `path` or `old_string` is a multi-file patch whatever `mode` says, or when it says nothing.
+        body, mode = args.get("patch"), args.get("mode")
+        has_body = isinstance(body, str) and bool(body.strip())
+        replaces = bool(args.get("path")) or bool(args.get("old_string"))
+        if mode == "patch" or (has_body and not (replaces and mode == "replace")):
+            return Call("patch", tool_name, patch_text=str(body or ""))
         return Call("edit", tool_name, path=str(args.get("path") or ""), old=_str(args.get("old_string")),
                     new=_str(args.get("new_string")), replace_all=bool(args.get("replace_all")))
     if tool_name == "terminal":
