@@ -17,6 +17,7 @@ from typing import Any
 from ..harness import claude, codex, gemini
 
 MARKER = "agent-mixer"
+MODULE = "-m hermes_agent_mixer.cli"  # how a hook runs when there is no agent-mixer program
 TIMEOUT_SECONDS = 10
 COMMAND_FILE = """---
 description: Show or change Agent Mixer dials (edits, scope, lines, deps)
@@ -35,7 +36,7 @@ def executable() -> str:
     found = shutil.which("agent-mixer")
     if found:
         return os.path.abspath(found)
-    return f"{shlex.quote(sys.executable)} -m hermes_agent_mixer.cli"
+    return f"{shlex.quote(sys.executable)} {MODULE}"
 
 
 def _command(name: str) -> str:
@@ -45,7 +46,7 @@ def _command(name: str) -> str:
 
 def _is_ours(hook: dict[str, Any], name: str) -> bool:
     command = str(hook.get("command", ""))
-    return MARKER in command and command.rstrip().endswith(f"hook {name}")
+    return (MARKER in command or MODULE in command) and command.rstrip().endswith(f"hook {name}")
 
 
 def _entries(name: str) -> dict[str, list[dict[str, Any]]]:

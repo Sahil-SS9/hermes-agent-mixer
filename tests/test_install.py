@@ -6,11 +6,25 @@ from pathlib import Path
 
 import pytest
 
+from hermes_agent_mixer.harness import install
 
 
 def mixer_hooks(data, event, name):
     return [h for g in (data.get("hooks") or {}).get(event, []) for h in g.get("hooks", [])
-            if "agent-mixer" in h.get("command", "") and h["command"].rstrip().endswith(f"hook {name}")]
+            if any(mark in h.get("command", "") for mark in ("agent-mixer", "-m hermes_agent_mixer.cli"))
+            and h["command"].rstrip().endswith(f"hook {name}")]
+
+
+@pytest.mark.parametrize("name", ["claude", "codex", "gemini"])
+def test_hooks_written_without_an_agent_mixer_program_are_still_recognised(name, monkeypatch):
+    # No `agent-mixer` on PATH: the hook runs `<python> -m hermes_agent_mixer.cli`. Install and uninstall
+    # only found it when the python path happened to contain "agent-mixer".
+    monkeypatch.setattr(install.sys, "argv", ["-c"])
+    monkeypatch.setattr(install.sys, "executable", "/opt/python/bin/python3")
+    monkeypatch.setattr(install.shutil, "which", lambda _name: None)
+    command = install._command(name)
+    assert install._is_ours({"command": command}, name)
+    assert not install._is_ours({"command": f"/opt/python/bin/python3 -m other_tool.cli hook {name}"}, name)
 
 
 def read(path):
@@ -60,7 +74,7 @@ def test_the_hook_command_is_an_absolute_path(rig, claude_settings):
 def test_matchers_are_limited_to_the_tools_mixer_acts_on(rig, claude_settings):
     rig.run(["install", "claude", "--yes"])
     group = next(g for g in read(claude_settings)["hooks"]["PreToolUse"]
-                 if any("agent-mixer" in h["command"] for h in g["hooks"]))
+                 if mixer_hooks({"hooks": {"PreToolUse": [g]}}, "PreToolUse", "claude"))
     tools = set(group["matcher"].split("|"))
     assert {"Write", "Edit", "Bash", "PowerShell", "mcp__.*"} <= tools
     assert "Read" not in tools and "Grep" not in tools and ".*" not in tools
